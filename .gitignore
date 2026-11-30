@@ -1,0 +1,24 @@
+# Local executables, downloads, and runtime state
+/bin/
+/downloads/
+/verification.json
+__pycache__/
+*.py[cod]
+*.log
+*.pid
+*.lock
+*.part
+*.new
+.venv/
+.DS_Store
+
+# Credentials and live proxy configurations must stay outside the repository
+.env
+.env.*
+!.env.example
+config.json
+subscription*.yaml
+providers/
+*.pem
+*.key
+*token*
