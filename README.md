@@ -2,7 +2,7 @@
 
 AntiGravity CLI 专用代理启动器。
 
-一个用于 Linux 的本地启动工具：先启动独立的 Mihomo 订阅代理，确认 Google 连通，再运行官方 AntiGravity CLI。
+一个用于 Linux 的本地启动工具：先启动独立的 Mihomo 订阅代理，确认 Google 连通，再运行官方 AntiGravity CLI。默认只在 AGY 子进程中使用本地代理，不影响其他业务。
 
 本项目是非官方辅助脚本，不是 AntiGravity 本体，也不包含 Google 或 Mihomo 的程序发行包。官方程序安装在本机 `bin/` 中，由 Git 忽略。
 
@@ -52,6 +52,20 @@ python3 download_official.py --proxy http://127.0.0.1:7890
 
 初始化脚本在终端隐藏输入订阅链接，为管理 API 生成随机密钥，将配置写入用户私有目录。已有配置会保留，不会覆盖。订阅需要返回 Clash/Mihomo 支持的节点 YAML；不包含通用订阅格式转换服务。
 
+如果已有一条经过验证的第二跳代理，可以在初始化时指定 AGY 使用它：
+
+```bash
+python3 setup_local.py --proxy-url http://127.0.0.1:17990
+```
+
+省略 `--proxy-url` 时，AGY 使用本项目管理的 `127.0.0.1:17890`。也可以只为一次启动覆盖目标：
+
+```bash
+AGY_PROXY_URL=http://127.0.0.1:17990 agy
+```
+
+完整配置说明见 [docs/AGY_CONFIGURATION.md](docs/AGY_CONFIGURATION.md)。
+
 初始化还会创建以下符号链接，指向当前仓库的 `launcher.py`：
 
 ```text
@@ -98,9 +112,11 @@ CLI 退出后代理继续运行，后续启动复用。停止代理会影响所�
 
 | 项目 | 默认位置或值 |
 | --- | --- |
-| HTTP/SOCKS 混合代理 | `127.0.0.1:17890` |
+| 本项目管理的 HTTP/SOCKS 混合代理 | `127.0.0.1:17890` |
 | 管理 API | `127.0.0.1:17891`，随机密钥认证 |
-| 实际配置 | `~/.config/antigravity-proxy/config.json` |
+| AGY 代理目标 | `http://127.0.0.1:17890`，可在 `launcher.json` 中改为第二跳 |
+| Mihomo 实际配置 | `~/.config/antigravity-proxy/config.json` |
+| 启动器配置 | `~/.config/antigravity-proxy/launcher.json` |
 | 订阅缓存 | `~/.config/antigravity-proxy/providers/subscription.yaml` |
 | 代理日志与 PID | `~/.local/state/antigravity-proxy/` |
 | 官方程序 | 当前仓库下的 `bin/`，不纳入 Git |
@@ -112,7 +128,7 @@ CLI 收到大写和小写的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`；`NO_PR
 
 代理和管理 API 均只监听回环地址，但同一台机器上的其他进程仍可能主动使用混合代理端口。它不是按用户或进程强制隔离的代理。
 
-端口目前固定在 `launcher.py` 和配置中，不能只改其中一处。更换订阅时，先执行 `agy-proxy stop`，在本地配置的 `proxy-providers.subscription.url` 中修改链接，再运行 `agy-proxy start`。需要立即移除旧节点时，在停止后删除旧订阅缓存；下载新订阅失败时将无法使用旧缓存回退。
+本项目管理的第一跳端口固定在配置中的 `17890` 和管理 API `17891`。AGY 实际使用的代理目标单独保存在 `~/.config/antigravity-proxy/launcher.json`，不需要修改代码。更换订阅时，先执行 `agy-proxy stop`，在本地配置的 `proxy-providers.subscription.url` 中修改链接，再运行 `agy-proxy start`。需要立即移除旧节点时，在停止后删除旧订阅缓存；下载新订阅失败时将无法使用旧缓存回退。
 
 ## 故障排查
 
@@ -142,6 +158,8 @@ download_official.py    可断点续传的官方下载器
 install_downloads.py    校验并安装本机程序
 setup_local.py          私有配置和命令入口初始化
 config.example.json     脱敏配置示例
+launcher.example.json   AGY 代理目标示例
+docs/AGY_CONFIGURATION.md  AGY 配置、第二跳接入和排错说明
 tests/test_workflow.py   启动顺序、失败处理及安装校验测试
 docs/CLEANUP_REPORT.md   本次整理范围、验证结果与发布说明
 ```

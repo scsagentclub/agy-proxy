@@ -82,6 +82,25 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('HTTPS_PROXY', launcher.direct_environment())
         self.assertEqual(dict(os.environ), before)
 
+    def test_proxy_target_can_be_configured_without_global_environment_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_dir = Path(directory)
+            path = setup_local.write_launcher_config(
+                config_dir, 'http://127.0.0.1:17990')
+            self.assertEqual(json.loads(path.read_text())['proxy_url'],
+                             'http://127.0.0.1:17990')
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with patch.object(launcher, 'LAUNCHER_CONFIG', path), \
+                    patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(launcher.configured_proxy(),
+                                 'http://127.0.0.1:17990')
+            with patch.object(launcher, 'LAUNCHER_CONFIG', path), \
+                    patch.dict(os.environ, {'AGY_PROXY_URL': 'http://127.0.0.1:18090'}, clear=True):
+                self.assertEqual(launcher.configured_proxy(),
+                                 'http://127.0.0.1:18090')
+            with self.assertRaises(ValueError):
+                setup_local.write_launcher_config(config_dir, 'file:///tmp/proxy')
+
     def test_setup_generates_private_proxy_without_global_routing(self):
         a = setup_local.build_config('https://example.net/subscription')
         b = setup_local.build_config('https://example.net/subscription')

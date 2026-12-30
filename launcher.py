@@ -10,17 +10,52 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = Path.home() / '.config/antigravity-proxy'
 STATE = Path.home() / '.local/state/antigravity-proxy'
 CONFIG = CONFIG_DIR / 'config.json'
+LAUNCHER_CONFIG = CONFIG_DIR / 'launcher.json'
 PID_FILE = STATE / 'mihomo.pid'
-PROXY = 'http://127.0.0.1:17890'
+DEFAULT_PROXY = 'http://127.0.0.1:17890'
 CONTROL = 'http://127.0.0.1:17891'
 MIHOMO = ROOT / 'bin/mihomo'
 CLI = ROOT / 'bin/agy'
 LOG = STATE / 'mihomo.log'
+
+
+def valid_proxy_url(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('代理地址必须是 http、https、socks5 或 socks5h URL。')
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        parsed.port
+    except ValueError as error:
+        raise ValueError('代理地址不是有效 URL。') from error
+    if parsed.scheme not in ('http', 'https', 'socks5', 'socks5h') or not hostname or parsed.path not in ('', '/') or parsed.query or parsed.fragment:
+        raise ValueError('代理地址必须是 http、https、socks5 或 socks5h URL。')
+    return value
+
+
+def configured_proxy():
+    value = os.environ.get('AGY_PROXY_URL')
+    if value:
+        return valid_proxy_url(value)
+    if LAUNCHER_CONFIG.is_file():
+        try:
+            data = json.loads(LAUNCHER_CONFIG.read_text())
+            if not isinstance(data, dict):
+                raise ValueError('配置内容不是 JSON 对象')
+            value = data.get('proxy_url', DEFAULT_PROXY)
+        except (OSError, ValueError) as error:
+            raise RuntimeError('无法读取启动器配置：' + str(LAUNCHER_CONFIG)) from error
+        return valid_proxy_url(value)
+    return DEFAULT_PROXY
+
+
+PROXY = configured_proxy()
 
 
 def api(path):
