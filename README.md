@@ -2,7 +2,7 @@
 
 AntiGravity CLI 专用代理启动器。
 
-一个用于 Linux 的本地启动工具：先启动独立的 Mihomo 订阅代理，确认 Google 连通，再运行官方 AntiGravity CLI。默认只在 AGY 子进程中使用本地代理，不影响其他业务。
+一个用于 Linux 和 Windows 的本地启动工具：先启动独立的 Mihomo 订阅代理，确认 Google 连通，再运行官方 AntiGravity CLI。默认只在 AGY 子进程中使用本地代理，不影响其他业务。
 
 本项目是非官方辅助脚本，不是 AntiGravity 本体，也不包含 Google 或 Mihomo 的程序发行包。官方程序安装在本机 `bin/` 中，由 Git 忽略。
 
@@ -19,9 +19,9 @@ AntiGravity CLI 专用代理启动器。
 
 ## 环境与版本
 
-当前安装与运行验证环境为 Ubuntu 24.04、Linux x86_64、Python 3.12。项目使用 Python 标准库，要求 Python 3.10 或以上，以及 `curl`、有效的系统 CA 证书和可用的 Clash/Mihomo YAML 订阅。
+Linux 使用 Python 3.10 或以上、`curl`、有效的系统 CA 证书和可用的 Clash/Mihomo YAML 订阅。Windows 使用 Python 3.10 或以上、PowerShell 5.1 或更高版本和有效的系统 CA 证书。Windows 入口使用 `.cmd` 文件，不要求符号链接或 bash。
 
-脚本依赖 Linux 的 `/proc`、文件锁和符号链接；不支持直接在 Windows、macOS 或 ARM64 上安装。首次下载需要能访问 Google 官方存储和 GitHub；订阅也必须能从当前网络下载。本项目不提供代理节点或订阅服务。
+Linux x86_64 使用仓库中的固定版本下载器。Windows x64 使用 [windows/install.ps1](windows/install.ps1) 安装并校验 Mihomo，再调用 Google 官方 PowerShell 脚本安装 AGY CLI。首次下载需要能访问 Google 官方存储、GitHub 和订阅地址。本项目不提供代理节点或订阅服务。
 
 | 组件 | 固定安装版本 | 校验算法 |
 | --- | --- | --- |
@@ -65,6 +65,48 @@ AGY_PROXY_URL=http://127.0.0.1:17990 agy
 ```
 
 完整配置说明见 [docs/AGY_CONFIGURATION.md](docs/AGY_CONFIGURATION.md)。
+
+## Windows 配置
+
+在 PowerShell 中执行：
+
+```powershell
+git clone https://github.com/scsagentclub/agy-proxy.git
+cd agy-proxy
+Set-ExecutionPolicy -Scope Process Bypass
+.\windows\install.ps1
+py -3 .\setup_local.py
+```
+
+`install.ps1` 会下载固定版本的 Mihomo Windows x64 压缩包并校验 SHA-256，然后使用 Google 官方安装脚本安装 `agy.exe`。初始化脚本会在 `%LOCALAPPDATA%\antigravity-proxy` 保存配置和运行状态，并在同一目录的 `bin` 下创建 `agy.cmd`、`antigravity.cmd` 和 `agy-proxy.cmd`。
+
+当前 PowerShell 会话加入入口目录：
+
+```powershell
+$env:Path += ";$env:LOCALAPPDATA\antigravity-proxy\bin"
+```
+
+长期加入用户 PATH：
+
+```powershell
+$p = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($p -split ";") -notcontains "$env:LOCALAPPDATA\antigravity-proxy\bin") {
+  [Environment]::SetEnvironmentVariable(
+    "Path",
+    $p.TrimEnd(";") + ";$env:LOCALAPPDATA\antigravity-proxy\bin",
+    "User"
+  )
+}
+```
+
+重新打开 PowerShell 后即可运行：
+
+```powershell
+agy-proxy check
+agy
+```
+
+Windows 下也可以直接设置 `AGY_CLI_PATH` 指向其他位置的 `agy.exe`。代理变量仍只传给 AGY 子进程，不会写入 Windows 系统代理设置。
 
 初始化还会创建以下符号链接，指向当前仓库的 `launcher.py`：
 
@@ -115,10 +157,10 @@ CLI 退出后代理继续运行，后续启动复用。停止代理会影响所�
 | 本项目管理的 HTTP/SOCKS 混合代理 | `127.0.0.1:17890` |
 | 管理 API | `127.0.0.1:17891`，随机密钥认证 |
 | AGY 代理目标 | `http://127.0.0.1:17890`，可在 `launcher.json` 中改为第二跳 |
-| Mihomo 实际配置 | `~/.config/antigravity-proxy/config.json` |
-| 启动器配置 | `~/.config/antigravity-proxy/launcher.json` |
-| 订阅缓存 | `~/.config/antigravity-proxy/providers/subscription.yaml` |
-| 代理日志与 PID | `~/.local/state/antigravity-proxy/` |
+| Mihomo 实际配置 | Linux `~/.config/antigravity-proxy/config.json`，Windows `%LOCALAPPDATA%\antigravity-proxy\config.json` |
+| 启动器配置 | Linux `~/.config/antigravity-proxy/launcher.json`，Windows `%LOCALAPPDATA%\antigravity-proxy\launcher.json` |
+| 订阅缓存 | 配置目录下的 `providers/subscription.yaml` |
+| 代理日志与 PID | Linux `~/.local/state/antigravity-proxy/`，Windows `%LOCALAPPDATA%\antigravity-proxy\state\` |
 | 官方程序 | 当前仓库下的 `bin/`，不纳入 Git |
 | 下载分段 | 当前仓库下的 `downloads/`，不纳入 Git |
 
@@ -157,6 +199,7 @@ releases.json           官方地址、大小、版本和哈希
 download_official.py    可断点续传的官方下载器
 install_downloads.py    校验并安装本机程序
 setup_local.py          私有配置和命令入口初始化
+windows/install.ps1     Windows x64 二进制安装和校验
 config.example.json     脱敏配置示例
 launcher.example.json   AGY 代理目标示例
 docs/AGY_CONFIGURATION.md  AGY 配置、第二跳接入和排错说明

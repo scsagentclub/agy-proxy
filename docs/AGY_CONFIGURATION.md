@@ -15,6 +15,8 @@ agy
 
 本项目管理的第一跳配置位于 `~/.config/antigravity-proxy/config.json`，管理 API 位于 `127.0.0.1:17891`。启动器只会向 AGY 子进程注入代理变量，代理进程本身会清除继承来的代理变量，避免形成循环代理。
 
+Windows 使用 `%LOCALAPPDATA%\antigravity-proxy\config.json`、`launcher.json` 和 `state\` 保存相同内容。Windows 启动入口是该目录下的 `.cmd` 文件，代理环境的作用范围保持不变。
+
 如果本机已经有一条经过验证的第二跳代理，也可以把 AGY 单独指向第二跳：
 
 ```text
@@ -77,6 +79,30 @@ AGY_PROXY_URL=http://127.0.0.1:17990 agy
 ```
 
 环境变量优先级高于 `launcher.json`，`launcher.json` 高于默认值 `http://127.0.0.1:17890`。
+
+## Windows 配置
+
+Windows x64 先在 PowerShell 执行：
+
+```powershell
+git clone https://github.com/scsagentclub/agy-proxy.git
+cd agy-proxy
+Set-ExecutionPolicy -Scope Process Bypass
+.\windows\install.ps1
+py -3 .\setup_local.py
+$env:Path += ";$env:LOCALAPPDATA\antigravity-proxy\bin"
+```
+
+`windows/install.ps1` 会校验 Mihomo 压缩包的 SHA-256，并通过 Google 官方安装脚本获取 `agy.exe`。`setup_local.py` 不会创建符号链接，它会写入三个 `.cmd` 入口。Windows 没有安装 `py` 启动器时，可把命令中的 `py -3` 换成 `python`。
+
+如果官方 CLI 安装到了自定义目录：
+
+```powershell
+$env:AGY_CLI_PATH = "C:\Tools\agy\agy.exe"
+py -3 .\setup_local.py
+```
+
+Windows 下的入口目录只包含本项目的三个命令文件。`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY` 只在启动 AGY 的子进程环境中设置，不会调用 `netsh winhttp`，也不会修改 Windows 系统代理。
 
 ## 常用命令
 

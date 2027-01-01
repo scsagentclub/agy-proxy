@@ -48,7 +48,7 @@ if __name__ == '__main__':
     parser.add_argument('--workers', type=int, default=8, choices=range(1, 17))
     args = parser.parse_args()
     if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
-        parser.error('Pinned binaries support Linux x86_64 only.')
+        parser.error('此固定版本下载器用于 Linux x86_64。Windows 请运行 windows/install.ps1。')
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     # Finish the proxy first so its subscription can be validated early.
     for name in ('mihomo', 'agy'):

@@ -101,6 +101,17 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 setup_local.write_launcher_config(config_dir, 'file:///tmp/proxy')
 
+    def test_windows_command_wrapper_keeps_proxy_scoped_to_launcher(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper = Path(directory) / 'agy.cmd'
+            setup_local.write_windows_command(
+                wrapper, 'agy', Path(directory) / 'launcher.py', Path(directory) / 'agy.exe')
+            content = wrapper.read_text(encoding='utf-8')
+            self.assertIn('AGY_LAUNCHER_COMMAND=agy', content)
+            self.assertIn('AGY_CLI_PATH=', content)
+            self.assertIn('launcher.py', content)
+            self.assertTrue(wrapper.read_bytes().endswith(b'%*\r\n'))
+
     def test_setup_generates_private_proxy_without_global_routing(self):
         a = setup_local.build_config('https://example.net/subscription')
         b = setup_local.build_config('https://example.net/subscription')

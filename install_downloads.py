@@ -50,6 +50,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('components', nargs='*', metavar='COMPONENT', help='mihomo and/or agy; default: both')
     args = parser.parse_args()
+    if platform.system() == 'Windows':
+        parser.error('Windows 请运行 windows/install.ps1，不使用 Linux 固定版本安装器。')
     if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
         parser.error('Pinned binaries support Linux x86_64 only.')
     if any(name not in RELEASES for name in args.components):

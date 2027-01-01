@@ -1,28 +1,66 @@
 #!/usr/bin/env python3
 """Start a private Mihomo proxy before running the official Antigravity CLI."""
-import fcntl
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import signal
 import socket
+import shutil
 import subprocess
 import sys
 import time
 import urllib.request
 from urllib.parse import urlsplit
 
+if os.name != 'nt':
+    import fcntl
+
 ROOT = Path(__file__).resolve().parent
-CONFIG_DIR = Path.home() / '.config/antigravity-proxy'
-STATE = Path.home() / '.local/state/antigravity-proxy'
+WINDOWS = os.name == 'nt'
+LOCAL_APP_DATA = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData/Local'))
+CONFIG_DIR = (LOCAL_APP_DATA / 'antigravity-proxy') if WINDOWS else (Path.home() / '.config/antigravity-proxy')
+STATE = (LOCAL_APP_DATA / 'antigravity-proxy/state') if WINDOWS else (Path.home() / '.local/state/antigravity-proxy')
 CONFIG = CONFIG_DIR / 'config.json'
 LAUNCHER_CONFIG = CONFIG_DIR / 'launcher.json'
 PID_FILE = STATE / 'mihomo.pid'
 DEFAULT_PROXY = 'http://127.0.0.1:17890'
 CONTROL = 'http://127.0.0.1:17891'
-MIHOMO = ROOT / 'bin/mihomo'
-CLI = ROOT / 'bin/agy'
+MIHOMO = ROOT / ('bin/mihomo.exe' if WINDOWS else 'bin/mihomo')
+DEFAULT_WINDOWS_CLI = LOCAL_APP_DATA / 'agy/bin/agy.exe'
+CLI = Path(os.environ.get('AGY_CLI_PATH', DEFAULT_WINDOWS_CLI if WINDOWS else ROOT / 'bin/agy'))
 LOG = STATE / 'mihomo.log'
+
+
+def chmod_private(path, mode):
+    if not WINDOWS:
+        path.chmod(mode)
+
+
+@contextmanager
+def locked_file(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+b') as lock:
+        if WINDOWS:
+            import msvcrt
+            lock.seek(0)
+            if lock.read(1) == b'':
+                lock.seek(0)
+                lock.write(b'0')
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield lock
+        finally:
+            if WINDOWS:
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def valid_proxy_url(value):
@@ -70,6 +108,21 @@ def api(path):
 def own_pid():
     try:
         pid = int(PID_FILE.read_text())
+        if WINDOWS:
+            import ctypes
+            from ctypes import wintypes
+            process = ctypes.WinDLL('kernel32', use_last_error=True)
+            handle = process.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return None
+            try:
+                buffer = ctypes.create_unicode_buffer(32768)
+                length = wintypes.DWORD(len(buffer))
+                if not process.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(length)):
+                    return None
+                return pid if Path(buffer.value).resolve() == MIHOMO.resolve() else None
+            finally:
+                process.CloseHandle(handle)
         executable = Path(f'/proc/{pid}/exe').resolve(strict=True)
         return pid if executable == MIHOMO.resolve() else None
     except (OSError, ValueError):
@@ -96,8 +149,7 @@ def start():
     if not MIHOMO.is_file():
         raise RuntimeError('Mihomo 尚未安装完成。')
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with (STATE / 'launcher.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked_file(STATE / 'launcher.lock'):
         if own_pid():
             try:
                 api('/version')
@@ -111,10 +163,14 @@ def start():
         if LOG.exists() and LOG.stat().st_size > 5 * 1024 * 1024:
             LOG.replace(STATE / 'mihomo.previous.log')
         with LOG.open('ab') as log:
+            creationflags = 0
+            if WINDOWS:
+                creationflags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
             proc = subprocess.Popen(
                 [str(MIHOMO), '-d', str(CONFIG_DIR), '-f', str(CONFIG)],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                start_new_session=True, env=direct_environment())
+                start_new_session=not WINDOWS, creationflags=creationflags,
+                env=direct_environment())
         PID_FILE.write_text(str(proc.pid))
         for _ in range(100):
             if proc.poll() is not None:
@@ -149,13 +205,23 @@ def check():
         except (OSError, ValueError):
             ready = False
         if ready:
-            result = subprocess.run([
-                'curl', '--silent', '--show-error', '--output', '/dev/null',
-                '--write-out', '%{http_code}', '--proxy', PROXY, '--noproxy', '',
-                '--connect-timeout', '8', '--max-time', '15',
-                'https://www.gstatic.com/generate_204'],
-                capture_output=True, text=True, env=proxy_environment())
-            if result.returncode == 0 and result.stdout.strip() == '204':
+            if shutil.which('curl'):
+                result = subprocess.run([
+                    'curl', '--silent', '--show-error', '--output', os.devnull,
+                    '--write-out', '%{http_code}', '--proxy', PROXY, '--noproxy', '',
+                    '--connect-timeout', '8', '--max-time', '15',
+                    'https://www.gstatic.com/generate_204'],
+                    capture_output=True, text=True, env=proxy_environment())
+                status = result.stdout.strip() if result.returncode == 0 else ''
+            else:
+                try:
+                    opener = urllib.request.build_opener(urllib.request.ProxyHandler({
+                        'http': PROXY, 'https': PROXY}))
+                    with opener.open('https://www.gstatic.com/generate_204', timeout=15) as response:
+                        status = str(response.status)
+                except OSError:
+                    status = ''
+            if status == '204':
                 return
         if attempt < 2:
             time.sleep(1)
@@ -164,11 +230,14 @@ def check():
 
 def stop():
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with (STATE / 'launcher.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked_file(STATE / 'launcher.lock'):
         pid = own_pid()
         if pid:
-            os.kill(pid, signal.SIGTERM)
+            if WINDOWS:
+                subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'],
+                               capture_output=True, check=False)
+            else:
+                os.kill(pid, signal.SIGTERM)
             for _ in range(50):
                 if not own_pid():
                     break
@@ -203,9 +272,10 @@ def manage(args):
 
 
 def main():
-    os.umask(0o077)
+    if not WINDOWS:
+        os.umask(0o077)
     args = sys.argv[1:]
-    if Path(sys.argv[0]).name == 'agy-proxy':
+    if Path(sys.argv[0]).name == 'agy-proxy' or os.environ.get('AGY_LAUNCHER_COMMAND') == 'agy-proxy':
         manage(args)
         return
     if not CLI.is_file():
